@@ -7,7 +7,6 @@ Physics-Informed Generative Adversarial Network (PI-GAN) and cyber-physical test
 [![MATLAB](https://img.shields.io/badge/MATLAB-R2022b%2B-orange.svg)](https://www.mathworks.com/products/matlab.html)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-> **Amrita Vishwa Vidyapeetham | Department of Mechanical Engineering**  
 > Physical experimental validation, differentiable SDOF dynamics, and Bayesian uncertainty quantification for operational structural health monitoring.
 
 ---
@@ -159,14 +158,6 @@ run_freefall_drop_study
 % Generate the 5-panel stacked mass study (Figure 2)
 generate_multi_panel_mass_study
 ```
-
----
-
-## 👥 Authors & Acknowledgments
-
-- **Neelanjana J Anil** & SIVA Research Team
-- **Department of Mechanical Engineering, Amrita Vishwa Vidyapeetham**
-- Special thanks to faculty mentors and the Amrita Center for Wireless Networks & Applications (WNA) for structural monitoring guidance.
 
 ---
 
