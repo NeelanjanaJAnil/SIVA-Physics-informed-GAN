@@ -1,165 +1,120 @@
-# SIVA-Physics-informed-GAN
-Physics-Informed Generative Adversarial Network (PI-GAN) and cyber-physical testbed for structural system identification. Embeds differentiable SDOF dynamics with an MPU-6050 DAQ, shock-blanking signal processing, and Bayesian uncertainty quantification.
-# SIVA: Physics-Informed Generative Adversarial Network for Structural System Identification
+# SIVA: Physics-Informed GAN for Structural System Identification
 
-[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue.svg)](https://www.python.org/)
-[![PyTorch](https://img.shields.io/badge/PyTorch-2.0%2B-ee4c2c.svg)](https://pytorch.org/)
-[![MATLAB](https://img.shields.io/badge/MATLAB-R2022b%2B-orange.svg)](https://www.mathworks.com/products/matlab.html)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+Experimental implementation and benchmark of System Identification via Validation and Adaptation (SIVA) on an instrumented 6061-T6 aluminum cantilever beam, combining PyTorch physics-informed adversarial identification with MATLAB modal analysis and Arduino MPU-6050 acquisition.
 
-> Physical experimental validation, differentiable SDOF dynamics, and Bayesian uncertainty quantification for operational structural health monitoring.
+## Overview
 
----
+Conventional modal identification often relies on idealized lab assumptions and returns point estimates without uncertainty bounds when structural mass or stiffness changes under operating conditions. This repository implements an end-to-end cyber-physical SIVA pipeline:
 
-## 📌 Overview
+- **Physical testbed and DAQ:** 6061-T6 aluminum cantilever beam (`302 x 28 x 4 mm`) instrumented with an MPU-6050 accelerometer (`+/-16g`, `2048 LSB/g`) polled by an Arduino Uno at 100 Hz.
+- **Signal conditioning:** Zero-phase 4th-order Butterworth low-pass filtering (45 Hz cutoff) and a 50 ms post-impact shock-blanking window to exclude contact transients and isolate linear free decay.
+- **Physics-informed GAN (PyTorch):** An MLP parameter generator mapping latent noise `z ~ N(0, I)` to natural frequency (`f_n`) and damping ratio (`zeta`), passed through an analytical differentiable SDOF homogeneous free-decay layer and evaluated by a 1D-CNN discriminator.
+- **Uncertainty quantification:** 2,000-sample Monte Carlo posterior evaluation across 5 independent random seeds (`42..46`).
+- **Experimental coverage:** 10 physical datasets spanning 4 impact amplitudes on the baseline beam, tip-mass additions (`0g` to `200g`), a shortened span (`25.2 cm`), and controlled 5 cm free-fall drops (`50g` to `200g`).
 
-**SIVA (System Identification via Validation and Adaptation)** addresses a core limitation of conventional modal analysis: traditional methods assume idealized laboratory conditions and fail to provide uncertainty bounds when structural dynamics change under varying operational loads. 
+## Pipeline Architecture
 
-This repository provides the complete cyber-physical implementation of SIVA, integrating:
-1. **Physical Instrumentation**: An instrumented 6061-T6 aluminum cantilever testbed equipped with an MPU-6050 accelerometer and Arduino acquisition streaming at 100 Hz.
-2. **Signal Hygiene**: A 50 ms shock-blanking algorithm that bypasses non-linear contact impact shock and extracts pure linear decay.
-3. **Physics-Informed GAN (PI-GAN)**: A PyTorch generative framework embedding an analytical single-degree-of-freedom (SDOF) differential equation solver directly into the generator, matched against a 1D-CNN discriminator.
-4. **Bayesian Uncertainty Quantification (UQ)**: 2,000-sample Monte Carlo posterior distributions for natural frequency ($f_n$) and damping ratio ($\zeta$).
-5. **Cross-Condition Generalization**: Strict validation across an 8-dataset cascade (varying tip masses from 0g to 200g, shortened beam lengths, and controlled drop heights).
+1. Latent vector `z ~ N(0, I_8)` enters the MLP generator (`8 -> 64 -> 64 -> 2`), producing bounded physical parameters `[f_n, zeta]`.
+2. A differentiable SDOF free-decay simulator synthesizes the acceleration response `a_sim(t)` over the 0.70 s post-blanking window.
+3. A 1D-CNN discriminator (`Conv1d(1, 16) -> Conv1d(16, 32) -> FC`) compares synthesized trajectories against real MPU-6050 validation segments.
+4. The generator optimizes a composite objective combining training-set MSE with adversarial validation loss.
 
----
+## Summary of Experimental Results
 
-## 🔬 System Architecture
-
-```
-                       ┌───────────────────────────────┐
-                       │  Latent Noise z ~ N(0, I)     │
-                       └──────────────┬────────────────┘
-                                      │
-                                      ▼
-                       ┌───────────────────────────────┐
-                       │   MLP Generator P(z)          │
-                       │   Linear(8->64->64->2)        │
-                       └──────────────┬────────────────┘
-                                      │  Outputs: [f_n, zeta]
-                                      ▼
-                       ┌───────────────────────────────┐
-                       │ Differentiable Physics Layer  │
-                       │ SDOF Homogeneous Free Decay   │
-                       │ a~(t) = exp(-z*wn*t)*(A*cos...)│
-                       └──────────────┬────────────────┘
-                                      │ Synthesized Waveform a~(t)
-                                      ▼
-┌─────────────────────────┐    ┌───────────────────────────────┐
-│ Physical Sensor Signal  ├───►│ 1D-CNN Discriminator D(x)     ├──► Adversarial Loss
-│ (MPU-6050 @ 100 Hz)     │    │ Conv1D -> LeakyReLU -> Linear │    & SIVA Decision
-└─────────────────────────┘    └───────────────────────────────┘
-```
-
----
-
-## 📊 Key Results
-
-| Metric | Nominal Prior Model | SIVA Identified / Updated | Improvement / Status |
+| Metric | Nominal / Baseline | SIVA Identified | Notes |
 | :--- | :--- | :--- | :--- |
-| **Identified Natural Frequency ($f_n$)** | 20.52 Hz (Bare Theory) | **19.26 ± 0.15 Hz** (Fixed IC) / **20.60 Hz** (Fitted IC) | High precision across 5 seeds |
-| **Identified Damping Ratio ($\zeta$)** | 0.0200 (Nominal) | **0.0496 ± 0.0001** (or 0.0152 unclipped) | Verified logarithmic decay |
-| **Held-Out Test RMSE (Taps 3 & 4)** | 6.31 m/s² (Zero-Predictor) | **4.44 – 4.49 m/s²** | **~29.5% – 42.7% error reduction** |
-| **Mass Generalization Error (50g–200g)** | N/A | **1.2% – 5.2%** | **Meets IEEE/LNCS criteria (≤ 5.0%)** |
-| **Excitation Linearity ($R^2$)** | N/A | **0.992** | Modal invariance verified at 20.39 Hz |
+| Natural frequency (`f_n`) | 20.52 Hz (Rayleigh theory with 46 g tip fixture) | 19.26 +/- 0.15 Hz (fixed IC) / 20.60 Hz (fitted IC) | 5-seed average; empirical bare baseline 20.37 +/- 0.17 Hz |
+| Damping ratio (`zeta`) | 0.0200 (nominal) | 0.0496 +/- 0.0001 (fixed IC) / 0.0218 (fitted IC) | Sensitivities analyzed in ablation script |
+| Held-out test RMSE (Taps 3 & 4) | 6.31 m/s^2 (null zero predictor) | 4.44 - 4.49 m/s^2 (modal projection) | Matches classical least squares (4.43 m/s^2) |
+| Mass scaling error (50g - 200g) | - | <= 5.0% target met on captive/tip mass checks | Verified across 0g, 50g, 100g, 150g, 200g |
+| Excitation linearity (`R^2`) | - | 0.992 | Modal invariance verified across 4 impact levels |
 
----
+## Figures
 
-## 📈 Paper Publication Figures
+All manuscript figures are stored in `figures/` (300 DPI PNG and vector PDF):
 
-All 5 core figures from the submitted conference manuscript are reproduced in `figures/`:
+- `hardware_setup.png` - Cantilever testbed and sensor instrumentation
+- `fig1_linearity.png` / `.pdf` - Time-synchronized 4-tap impact linearity and unclipped FFT spectra
+- `fig2_mass_stacked_multipanel.png` / `.pdf` - Stacked normalized spectra and frequency shift across 0g-200g tip mass
+- `fig_freefall_drop_study.png` / `.pdf` - Free-fall 5 cm drop kinematics, free-decay extraction, and SDOF modeling
+- `fig5_siva_pytorch_validation.png` / `.pdf` - 3-way split adversarial convergence, posterior distribution, and held-out residuals
 
-- **Figure 1**: Impact Amplitude Linearity & Modal Invariance across 4 force regimes (`fig1_linearity.png`)
-- **Figure 2**: Multi-Panel Stacked Normalized Spectra across 0g–200g Mass Cascade (`fig2_mass_stacked_multipanel.png`)
-- **Figure 3 / 4**: Standardized Free-Fall Drop Kinematics, Shock Blanking, and SDOF Identification (`fig_freefall_drop_study.png`)
-- **Figure 5**: SIVA 3-Way Split Generalization, Adversarial Convergence, and 2,000-sample Posterior UQ (`fig5_siva_pytorch_validation.png`)
+## Repository Structure
 
----
-
-## 📁 Repository Structure
-
-```
+```text
 SIVA_MATLAB/
-├── data/                                 # 10 Real Physical Experimental Datasets
-│   ├── exp_baseline_data.csv             # Baseline cantilever (0g added mass, 4 taps)
-│   ├── exp_mass_50g_data.csv             # Added 50g tip mass
-│   ├── exp_mass_100g_data.csv            # Added 100g tip mass
-│   ├── exp_mass_150g_data.csv            # Added 150g tip mass
-│   ├── exp_mass_200g_data.csv            # Added 200g tip mass
-│   ├── exp_length_25cm_data.csv          # Shortened vibrating length (25.2 cm)
-│   ├── freefall_drop_50g_5cm.csv         # Standardized 5cm drop (50g mass)
-│   ├── freefall_drop_100g_5cm.csv        # Standardized 5cm drop (100g mass)
-│   ├── freefall_drop_150g_5cm.csv        # Standardized 5cm drop (150g mass)
-│   └── freefall_drop_200g_5cm.csv        # Standardized 5cm drop (200g mass)
-│
-├── figures/                              # Publication Figures (PNG @ 300 DPI & Vector PDF)
-│   ├── fig1_linearity.png / .pdf
-│   ├── fig2_mass_stacked_multipanel.png / .pdf
-│   ├── fig_freefall_drop_study.png / .pdf
-│   ├── fig5_siva_pytorch_validation.png / .pdf
-│   └── hardware_setup.png
-│
-├── src/                                  # Source Code (MATLAB & Python)
-│   ├── run_siva_hybrid_pipeline.py       # Primary PyTorch SIVA 3-way split pipeline
-│   ├── siva_pytorch_model.py             # SIVA GAN adversarial training & UQ generator
-│   ├── scratch_siva_fitted_ic.py         # Initial-condition ablation study
-│   ├── run_all_paper_studies.m           # Master MATLAB orchestrator (Studies 1, 2, 3, 4)
-│   ├── run_freefall_drop_study.m         # Free-fall impact kinematics & SDOF solver
-│   ├── generate_multi_panel_mass_study.m # Standalone Fig 2 mass study generator
-│   ├── generate_tap_overlay.m            # Modal invariance tap overlay generator
-│   │
-│   ├── acquisition/                      # Serial DAQ & CSV ingestion routines
-│   ├── arduino/                          # Firmware (.ino) for Arduino Uno
-│   ├── calibration/                      # HX711 and MPU-6050 calibration routines
-│   ├── config/                           # Theoretical beam parameters & thresholds
-│   ├── dynamics/                         # SDOF analytical definitions & custom RK4 solver
-│   ├── identification/                   # Unclipped FFT & modal parameter extraction
-│   ├── preprocessing/                    # Zero-phase Butterworth filters & detrending
-│   ├── robustness/                       # Monte Carlo noise & sampling rate analysis
-│   ├── siva/                             # Core SIVA state machine & adaptation logic
-│   ├── theory/                           # Euler-Bernoulli beam mechanics
-│   ├── validation/                       # RMSE, MAE, & modal phase projection
-│   └── visualization/                    # Diagnostic & spectral plotting suite
-│
-└── README.md                             # Project documentation
+|-- data/                                 # 10 experimental CSV datasets
+|   |-- exp_baseline_data.csv             # Baseline beam (0g added mass, 4 taps)
+|   |-- exp_mass_50g_data.csv             # +50g tip mass
+|   |-- exp_mass_100g_data.csv            # +100g tip mass
+|   |-- exp_mass_150g_data.csv            # +150g tip mass
+|   |-- exp_mass_200g_data.csv            # +200g tip mass
+|   |-- exp_length_25cm_data.csv          # Shortened beam length (25.2 cm)
+|   |-- freefall_drop_50g_5cm.csv         # 5 cm drop (50g)
+|   |-- freefall_drop_100g_5cm.csv        # 5 cm drop (100g)
+|   |-- freefall_drop_150g_5cm.csv        # 5 cm drop (150g)
+|   `-- freefall_drop_200g_5cm.csv        # 5 cm drop (200g)
+|
+|-- figures/                              # Paper figures (PNG + PDF)
+|   |-- hardware_setup.png
+|   |-- fig1_linearity.png / .pdf
+|   |-- fig2_mass_stacked_multipanel.png / .pdf
+|   |-- fig_freefall_drop_study.png / .pdf
+|   `-- fig5_siva_pytorch_validation.png / .pdf
+|
+|-- src/                                  # Python, MATLAB, and Arduino code
+|   |-- run_siva_hybrid_pipeline.py       # 5-seed 3-way split SIVA benchmark (Fig. 5)
+|   |-- siva_pytorch_model.py             # Free-fall drop SIVA-GAN training script
+|   |-- siva_fitted_ic_ablation.py        # Fitted initial-condition ablation study
+|   |-- run_all_paper_studies.m           # MATLAB runner for Studies 1-4
+|   |-- run_freefall_drop_study.m         # MATLAB free-fall kinematics and SDOF study
+|   |-- generate_multi_panel_mass_study.m # Standalone Fig. 2 generator
+|   |-- generate_tap_overlay.m            # Normalized 4-tap spectral overlay
+|   |-- acquisition/                      # Serial DAQ and CSV ingestion
+|   |-- arduino/                          # Arduino Uno MPU-6050 firmware (.ino)
+|   |-- calibration/                      # HX711 and MPU-6050 calibration utilities
+|   |-- config/                           # Beam geometry and filter configuration
+|   |-- dynamics/                         # SDOF model and custom RK4 integrator
+|   |-- identification/                   # Frequency-domain parameter estimation
+|   |-- preprocessing/                    # Butterworth filtering and detrending
+|   |-- robustness/                       # Noise, uncertainty, and sampling sweeps
+|   |-- siva/                             # Validation, mismatch detection, updating
+|   |-- theory/                           # Euler-Bernoulli analytical calculations
+|   |-- validation/                       # RMSE, MAE, and modal phase projection
+|   `-- visualization/                    # Unclipped FFT and diagnostic plots
+|
+`-- README.md
 ```
 
----
+## Quick Start
 
-## 🚀 Quick Start
+### Prerequisites
 
-### 1. Prerequisites
+- **Python 3.10+** with `torch`, `numpy`, `scipy`, `pandas`, `matplotlib`
+- **MATLAB R2022b+** (base MATLAB; custom RK4 avoids Control System Toolbox dependency)
 
-- **Python**: Python 3.10+ with `torch`, `numpy`, `scipy`, `pandas`, `matplotlib`
-- **MATLAB**: R2022b or later (Base MATLAB; custom RK4 eliminates the need for Control System Toolbox)
-- **Hardware (Optional for replay)**: Arduino Uno, MPU-6050, 6061-T6 Aluminum Cantilever ($302 \times 28 \times 4\text{ mm}$)
-
-Install Python dependencies:
 ```bash
 pip install torch numpy scipy pandas matplotlib
 ```
 
-### 2. Run the PyTorch SIVA-GAN Pipeline
-To execute the multi-seed hybrid training, test generalization, and reproduce **Figure 5**:
+### Run Python SIVA Scripts
+
 ```bash
-cd SIVA_MATLAB/src
+cd src
 python run_siva_hybrid_pipeline.py
+python siva_fitted_ic_ablation.py
 ```
 
-### 3. Run the MATLAB Solvers
-Open MATLAB, navigate to `SIVA_MATLAB/src/`, and execute:
+### Run MATLAB Analysis Scripts
+
+In MATLAB, change into `src/` and run:
+
 ```matlab
-% Run all experimental paper studies (Studies 1 to 4)
 run_all_paper_studies
-
-% Run the standardized freefall drop investigation (Figure 4)
 run_freefall_drop_study
-
-% Generate the 5-panel stacked mass study (Figure 2)
 generate_multi_panel_mass_study
 ```
 
----
+## License
 
-## 📄 License
-This project is licensed under the [MIT License](LICENSE).
+MIT License
