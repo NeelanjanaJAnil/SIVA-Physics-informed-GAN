@@ -14,20 +14,22 @@ Conventional modal identification often relies on idealized lab assumptions and 
 
 ## Pipeline Architecture
 
-1. Latent vector `z ~ N(0, I_8)` enters the MLP generator (`8 -> 64 -> 64 -> 2`), producing bounded physical parameters `[f_n, zeta]`.
+1. Latent vector `z ~ N(0, I_8)` enters the MLP generator (`8 -> 64 -> 64 -> 2`), producing bounded physical parameters `[f_n, zeta]`:
+   - Fixed-IC pipeline (`src/run_siva_hybrid_pipeline.py`): `f_n in [19.0, 22.0] Hz`, `zeta in [0.005, 0.050]`.
+   - Fitted-IC ablation (`src/siva_fitted_ic_ablation.py`): `f_n in [18.0, 23.0] Hz`, `zeta in [0.005, 0.060]`.
 2. A differentiable SDOF free-decay simulator synthesizes the acceleration response `a_sim(t)` over the 0.70 s post-blanking window.
 3. A 1D-CNN discriminator (`Conv1d(1, 16) -> Conv1d(16, 32) -> FC`) compares synthesized trajectories against real MPU-6050 validation segments.
-4. The generator optimizes a composite objective combining training-set MSE with adversarial validation loss.
+4. The generator optimizes a composite objective combining training-set MSE with adversarial validation loss (`gamma = 10.0`).
 
 ## Summary of Experimental Results
 
 | Metric | Nominal / Baseline | SIVA Identified | Notes |
 | :--- | :--- | :--- | :--- |
-| Natural frequency (`f_n`) | 20.52 Hz (Rayleigh theory with 46 g tip fixture) | 19.26 +/- 0.15 Hz (fixed IC) / 20.60 Hz (fitted IC) | 5-seed average; empirical bare baseline 20.37 +/- 0.17 Hz |
-| Damping ratio (`zeta`) | 0.0200 (nominal) | 0.0496 +/- 0.0001 (fixed IC) / 0.0218 (fitted IC) | Sensitivities analyzed in ablation script |
-| Held-out test RMSE (Taps 3 & 4) | 6.31 m/s^2 (null zero predictor) | 4.44 - 4.49 m/s^2 (modal projection) | Matches classical least squares (4.43 m/s^2) |
-| Mass scaling error (50g - 200g) | - | <= 5.0% target met on captive/tip mass checks | Verified across 0g, 50g, 100g, 150g, 200g |
-| Excitation linearity (`R^2`) | - | 0.992 | Modal invariance verified across 4 impact levels |
+| Natural frequency (`f_n`) | 20.52 Hz (Rayleigh theory with 46 g tip fixture) | 19.26 +/- 0.15 Hz (fixed IC) / 20.60 +/- 0.01 Hz (fitted IC) | 5-seed average (`42..46`); empirical bare baseline 20.37 +/- 0.17 Hz |
+| Damping ratio (`zeta`) | 0.0300 (nominal prior) / 0.017 +/- 0.006 (log-dec) | 0.0496 +/- 0.0001 (fixed IC) / 0.0218 +/- 0.0009 (fitted IC) | Fixed-IC collapse saturates the upper bound (0.0588 under a 0.060 cap) |
+| Held-out test RMSE (Taps 3 & 4) | 6.31 m/s^2 (zero predictor) / 4.43 m/s^2 (LS proj.) | 4.50 +/- 0.10 m/s^2 (fixed IC proj.) / 4.47 +/- 0.03 m/s^2 (fitted IC proj.) | Strict forward RMSE: 6.34 +/- 0.01 (fixed IC), 7.48 +/- 0.06 (fitted IC), 7.48 (LS) |
+| Tip-mass scaling error (0g - 200g) | Rayleigh single-mode prediction | 0.6% - 8.0% across 0g, 50g, 100g, 150g, 200g | Measured `f_n`: 20.40 -> 10.45 Hz (-48.8%) |
+| Bare-beam tap invariance | 4 impact levels (-35.4 to -148.2 m/s^2) | 20.37 +/- 0.17 Hz (1.9% total shift across 4.2x force range) | Zero-crossing mean: 20.20 +/- 0.58 Hz |
 
 ## Figures
 
@@ -62,10 +64,13 @@ SIVA_MATLAB/
 |   |-- fig_freefall_drop_study.png / .pdf
 |   `-- fig5_siva_pytorch_validation.png / .pdf
 |
+|-- files/                                # Sensitivity sweep outputs
+|   `-- blanking_sweep_results.csv        # 30-100 ms blanking sensitivity table
+|
 |-- src/                                  # Python, MATLAB, and Arduino code
 |   |-- run_siva_hybrid_pipeline.py       # 5-seed 3-way split SIVA benchmark (Fig. 5)
-|   |-- siva_pytorch_model.py             # Free-fall drop SIVA-GAN training script
-|   |-- siva_fitted_ic_ablation.py        # Fitted initial-condition ablation study
+|   |-- siva_fitted_ic_ablation.py        # 5-seed fitted initial-condition ablation study
+|   |-- blanking_sweep.py                 # 30-100 ms post-impact blanking sensitivity sweep
 |   |-- run_all_paper_studies.m           # MATLAB runner for Studies 1-4
 |   |-- run_freefall_drop_study.m         # MATLAB free-fall kinematics and SDOF study
 |   |-- generate_multi_panel_mass_study.m # Standalone Fig. 2 generator
@@ -103,6 +108,7 @@ pip install torch numpy scipy pandas matplotlib
 cd src
 python run_siva_hybrid_pipeline.py
 python siva_fitted_ic_ablation.py
+python blanking_sweep.py
 ```
 
 ### Run MATLAB Analysis Scripts
